@@ -8,6 +8,8 @@ card, runs SNN inference in the PL, stores a bitmap/mask result, and sends the r
 back to the OBC. During development, Ethernet/SSH is used for debugging and the shared
 UART is kept clean for the OBC protocol.
 
+For the team: Find the SD card image in the Google Drive if you cannot setup the environment
+
 ## Architecture
 
 Boot is hybrid:
