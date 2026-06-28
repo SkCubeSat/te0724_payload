@@ -1,0 +1,12 @@
+[Unit]
+Description=Configure static Ethernet IP for payload
+After=network-pre.target
+Before=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/payload-net-setup.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,30 @@
+menu "user packages " 
+config gpio-demo  
+	 bool "gpio-demo"
+	 help
+	
+config nano  
+	 bool "nano"
+	 help
+	
+config payload-netcfg  
+	 bool "payload-netcfg"
+	 help
+	
+config payload-uart  
+	 bool "payload-uart"
+	 help
+	
+config peekpoke  
+	 bool "peekpoke"
+	 help
+	
+config spi-slave-pipe  
+	 bool "spi-slave-pipe"
+	 help
+	
+config uart-mask  
+	 bool "uart-mask"
+	 help
+	
+endmenu

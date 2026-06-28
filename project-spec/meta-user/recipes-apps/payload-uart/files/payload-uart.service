@@ -1,0 +1,15 @@
+[Unit]
+Description=Payload UART daemon
+After=local-fs.target
+RequiresMountsFor=/data
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/payload-uart-daemon
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

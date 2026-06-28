@@ -1,0 +1,104 @@
+/include/ "system-conf.dtsi"
+
+/*-------------------------- default ---------------------*/
+
+/*--------------------------- GPIO -----------------------*/
+&gpio0 {
+    gpio-line-names =
+    "MIO0_PWR"    , ""            , ""            , ""              , ""            ,
+    ""            , ""            , "MIO7"        , ""              , "MIO9_D8"     ,
+    "MIO10_J7-5"  , "MIO11_J7-6"  , "MIO12_J7-7"  , "MIO13_J7-8"    , "MIO14_J7-9"  ,
+    "MIO15_J7-10" , ""            , ""            , ""              , ""            ,
+    ""            , ""            , ""            , ""              , ""            ,
+    ""            , ""            , ""            , ""              , ""            ,
+    "MIO30_nC"    , "MIO31_nC"    , "MIO32_nC"    , "MIO33_nC"      , "MIO34_nC"    ,
+    "MIO35_nC"    , "MIO36_nC"    , "MIO37_nC"    , "MIO38_TCA-OE"  , ""            ,
+    ""            , ""            , ""            , ""              , ""            ,
+    ""            , "MIO46_J9-4"  , ""            , ""              , ""            ,
+    "MIO50_J9-5"  , "MIO51_J9-6"  , ""            , ""              ;
+};
+
+/*--------------------------- QSPI -----------------------*/
+&qspi {
+    is-dual = <0>;
+    num-cs = <1>;
+    #address-cells = <1>;
+    #size-cells = <0>;
+    status = "okay";
+    spi-rx-bus-width = <4>;
+    flash0: flash@0 {
+        compatible = "jedec,spi-nor";
+        reg = <0x0>;
+        #address-cells = <1>;
+        #size-cells = <1>;
+        spi-rx-bus-width = <4>;
+    };
+};
+
+/*-------------------------- ETH PHY ---------------------*/
+&gem0 {
+    /delete-property/ local-mac-address;
+    phy-handle = <&phy0>;
+
+    nvmem-cells = <&eth0_addr>;
+    nvmem-cell-names = "mac-address";
+
+    phy0: phy@0 {
+        device_type = "ethernet-phy";
+        reg = <1>;
+    };
+};
+
+/*---------------------------- I2C -----------------------*/
+&i2c1 {
+
+    //pmic
+    pmic0: da9062@58 {
+        compatible = "dlg,da9062";
+        reg = <0x58>;
+        interrupt-parent = <&gpio0>;
+        interrupts = <0 8>;
+        interrupt-controller;
+        rtc {
+            compatible = "dlg,da9062-rtc";
+        };
+    };
+
+    //MAC EEPROM
+    eeprom: eeprom@53 {
+        compatible = "microchip,24aa025", "atmel,24c02";
+        reg = <0x53>;
+
+        #address-cells = <1>;
+        #size-cells = <1>;
+        eth0_addr: eth-mac-addr@FA {
+            reg = <0xFA 0x06>;
+        };
+
+    };
+
+    //user EEPROM
+    eeprom50: eeprom@50 {
+        compatible = "microchip,24aa128", "atmel,24c128";
+        reg = <0x50>;
+    };
+
+};
+
+&spi0 {
+    status = "disabled";
+};
+
+&spi1 {
+    status = "okay";
+    spi-slave;
+    num-cs = <1>;
+
+    /* Optional: add a slave “device” node only if you’re binding a slave handler */
+    /* Example for slave-time handler (if enabled in your kernel tree): */
+    slave@0 {
+        reg = <0>;
+        compatible = "spi-slave-time";
+        spi-max-frequency = <1000000>;
+    };
+};
