@@ -1,412 +1,173 @@
-# TE0724 SNN Payload
+# TE0724 SNN cloud detection payload
 
-PetaLinux project and payload runtime software for the Trenz **TE0724** Zynq-7010
-SNN payload board.
+The Trenz TE0724 (Zynq-7010) receives one JPEG at a time over UART and returns a **64 × 48 cloud mask in 384 bytes**. The ARM processor runs PetaLinux, decodes the JPEG and manages the link. The FPGA runs a fixed-point spiking neural network (SNN) for ten ticks.
 
-The payload board receives JPEG images from the OBC over UART, stores them on the SD
-card, runs SNN inference in the PL, stores a bitmap/mask result, and sends the result
-back to the OBC. During development, Ethernet/SSH is used for debugging and the shared
-UART is kept clean for the OBC protocol.
+**Integration status** — The team reports successful OBC integration. The reconstructed 100 MHz build failed setup timing. See [architecture, test evidence and open issues](docs/INTEGRATION.md) before deployment.
 
-For the team: Find the SD card image in the Google Drive if you cannot setup the environment
+## Start here
 
-## Architecture
+| Goal | Where to start |
+| --- | --- |
+| Recreate the Vivado design | [Source review and recreation](docs/MIGRATION.md) |
+| Flash an SD card from Google Drive | [SD card flashing manual](docs/SD_FLASHING.md) |
+| Test a provisioned board | [Cold-boot regression](#cold-boot-regression) |
+| Integrate the OBC | [UART exchange](#uart-exchange) and [mask format](#mask-format) |
+| Inspect a failure | [Board diagnostics](#board-diagnostics) |
+| Rebuild the software or simulate RTL | [Development builds](#development-builds) |
 
-Boot is hybrid:
+For deployment, obtain the matching `payload.img` and `payload.json` pair plus test assets from the team's controlled Google Drive folder. Record the board ID and image revision with each run. Confirm QSPI is already provisioned before using a cloned SD card. Keep only one board with the same development IP on the bench network at a time.
 
-- **QSPI** — stable golden `BOOT.BIN` containing FSBL, bitstream, and U-Boot.
-- **SD card** — active Linux files and persistent rootfs.
-  - `/boot/image.ub`
-  - `/boot/boot.scr`
-  - optional `/boot/BOOT.BIN`
-  - EXT4 rootfs mounted as `/`
+## Cold-boot regression
 
-Runtime ownership:
+Use a Linux host with Python 3 and a USB UART adapter that stays enumerated while the payload is powered off. Close any serial terminal. Run from the repository root with the board off. Replace the port if needed.
 
-- Before Linux boots, **U-Boot owns the UART** for recovery/update.
-- After Linux boots, Linux console/getty are removed from `ttyPS0`.
-- `payload-uart` owns `/dev/ttyPS0` and speaks the OBC protocol.
-- SSH over Ethernet is used for logs/debugging.
+The host needs the approved camera pair in `payload_auto/out/input.jpg` and `payload_auto/out/expected.mask` under the SNN directory. Restore these from the matching test package or follow the runtime build below.
 
-Payload software layout:
-
-- `payload-uart.c` — main daemon and protocol state machine.
-- `protocol.c/.h` — UART setup, line I/O, command parsing.
-- `frame_store.c/.h` — JPEG receive, CRC check, temporary file, final rename.
-- `process_frame.c/.h` — high-level image processing pipeline.
-- `backend_dummy.c/.h` — placeholder SNN/PL backend for development.
-- `backend_pl.c/.h` — future real PL SNN backend.
-- `result_store.c/.h` — result bitmap, metadata, CRC, result transfer.
-- `crc32.c/.h` — CRC-32 helper.
-
-The daemon processes one image at a time. The UART protocol is deliberately simple:
-ASCII command lines for control, raw binary only during image/result transfer.
-
-## Quick start
-
-### Enter the PetaLinux container 
-
-```sh
-docker run --rm -it \
-  -v /home/shuang/petalinux/2024.2:/opt/petalinux:rw \
-  -v /home/shuang/petalinux/projects:/work \
-  -v /home/shuang/petalinux/petalinux_downloads:/work/downloads \
-  -v /etc/passwd:/etc/passwd:ro \
-  -v /etc/group:/etc/group:ro \
-  -e HOME=/work \
-  -w /work \
-  -u $(id -u):$(id -g) \
-  plnx-2204 bash -lc "source /opt/petalinux/settings.sh && bash"
+```bash
+cd te0724_snn_bringup
+ls -l /dev/ttyUSB*
+port=/dev/ttyUSB0
+python3 -u payload_auto/cold_test.py --port "$port"
 ```
 
-### Build
-
-```sh
-cd /work/<project-name>
-petalinux-build
-```
-
-Rebuild only the UART daemon app:
-
-```sh
-petalinux-build -c payload-uart
-petalinux-build -c rootfs
-```
-
-Rebuild after kernel configuration changes:
-
-```sh
-petalinux-build -c kernel -x cleansstate
-petalinux-build
-```
-
-### Package `BOOT.BIN`
-
-```sh
-petalinux-package --boot \
-  --fsbl images/linux/zynq_fsbl.elf \
-  --fpga images/linux/system.bit \
-  --u-boot
-```
-
-### Package SD image
-
-Default WIC image:
-
-```sh
-petalinux-package wic --bootfiles "BOOT.BIN image.ub boot.scr"
-```
-
-Smaller under-4GB WIC image:
-
-```sh
-petalinux-package wic \
-  --wks project-spec/meta-user/wic/payload-4gb.wks \
-  --bootfiles "BOOT.BIN image.ub boot.scr"
-```
-
-Example `payload-4gb.wks`:
-
-```wks
-part /boot \
-  --source bootimg-partition \
-  --ondisk mmcblk0 \
-  --fstype=vfat \
-  --label boot \
-  --active \
-  --align 4 \
-  --fixed-size 256M
-
-part / \
-  --source rootfs \
-  --ondisk mmcblk0 \
-  --fstype=ext4 \
-  --label rootfs \
-  --align 4 \
-  --fixed-size 3456M
-
-bootloader --ptable msdos
-```
-
-### Flash SD card
-
-On the host:
-
-```sh
-lsblk
-sudo dd if=images/linux/petalinux-sdimage.wic of=/dev/sdX bs=4M status=progress conv=fsync
-sync
-```
-
-### SSH into the payload
-
-Payload development IP:
+Power on when the script prints `Power on now`. It waits up to 180 seconds for `SNN_FPGA_OK` followed by `PAYLOAD_READY` before transmitting. The final lines for the approved 177,533-byte JPEG should look like this.
 
 ```text
-192.168.1.50
+PASS UART JPEG -> 384 bytes CRC32=BF7D29E7 cloud=1344/3072
+PASS cold boot + UART camera regression <id>
 ```
 
-Host-side example:
+The client checks both the transfer CRC and every mask byte against the reference. It saves the received bytes in `payload_auto/out/cold-<id>.mask`. For an already running, idle board, use the following command from the same directory with the matching pair in `uart_snn/out/`.
 
-```sh
-sudo ip addr add 192.168.1.10/24 dev <host-interface>
-sudo ip link set <host-interface> up
+```bash
+python3 uart_snn/send.py --port "$port"
 ```
 
-Login:
+That client saves `uart_snn/out/<id>.mask`. Both scripts use a fixed test image. Give every new transfer a unique ID, including after reboot.
 
-```sh
+## UART exchange
+
+Use **115200 baud, 8N1, no flow control**. U-Boot owns the shared UART during startup. Keep host TX silent until the daemon emits `PAYLOAD_READY`. Use ASCII control lines ending in CRLF. Read binary sections by exact byte count, even when the data contains line breaks or zero bytes. Never append a delimiter to binary data.
+
+| Step | OBC → payload | Payload → OBC |
+| --- | --- | --- |
+| 1 | Wait silently | `PAYLOAD_READY` |
+| 2 | `PING` | `PONG` |
+| 3 | `STATUS` | `IDLE` |
+| 4 | `SEND <id> <size> <jpeg_crc>` | `READY` |
+| 5 | Exactly `<size>` JPEG bytes | `RX_OK <id>`, then `PROCESSING <id>`, then `RESULT_READY <id>` on separate lines |
+| 6 | `GET_RESULT_INFO <id>` | `RESULT_INFO <id> READY 384 <mask_crc>` |
+| 7 | `GET_RESULT <id>` | `RESULT_READY <id> 384 <mask_crc>` |
+| 8 | `READY` | Exactly 384 mask bytes |
+| 9 | After CRC verification, `RESULT_RX_OK <id>` | `IDLE` |
+
+Use a positive decimal 32-bit unsigned ID and a decimal JPEG length of at most 8 MiB. CRC fields are IEEE CRC-32 over the corresponding raw bytes, formatted as eight uppercase hexadecimal digits. The JPEG and the mask have different CRCs. If reception fails, withhold the success acknowledgement. Once the daemon is idle, query the existing ID before submitting a new job.
+
+## Mask format
+
+The OBC receives **raw bytes without a filename or header**. The board stores a result as `.bin` and the laptop uses `.mask`. Both contain the same packed bits. The FPGA configuration file also ends in `.bin` and serves a different purpose.
+
+Rows run top to bottom, with eight bytes per row. Columns run left to right. Bit 0 of byte 0 represents the top-left pixel. Bit 7 of byte 383 represents the bottom-right pixel. A set bit means cloud and a clear bit means clear sky.
+
+```python
+def cloud_at(mask: bytes, row: int, col: int) -> int:
+    if len(mask) != 384 or not (0 <= row < 48 and 0 <= col < 64):
+        raise ValueError("Invalid mask length or pixel coordinates")
+    return (mask[8 * row + col // 8] >> (col % 8)) & 1
+```
+
+## Boot and inference
+
+1. QSPI provides the recovery boot chain, including the FSBL and U-Boot. Preserve the known-good QSPI image during routine SD updates.
+2. The SD FAT partition contains `boot.scr`, `uEnv.txt`, `image.ub` and the active FPGA image. The tested configuration loads `snn-14bc44a6d595.bin` and passes `te0724.snn=14bc44a6d595` to Linux. The ext4 root filesystem is on partition 2.
+3. The systemd drop-in `/etc/systemd/system/payload-uart.service.d/70-snn.conf` starts `/opt/te0724-snn/start.sh`. The launcher checks the boot marker, checksums, hardware status and camera self-test before executing `uart-snn`.
+4. The daemon owns `/dev/ttyPS0`. It validates the JPEG CRC, stores the input and calls `snn_infer`. The processor converts the image to 9,216 bytes of row-major RGB888. It uses the AXI GPIO bridge at `0x41200000` through `/dev/mem` to load the frame and read the FPGA result.
+5. The payload stores the mask and metadata before returning the result to the OBC. The application data link points to `/data/snn-v1/`.
+
+| Persistent file under `/data/snn-v1/` | Contents |
+| --- | --- |
+| `inbox/frame_<id>.jpg` | Received image |
+| `results/frame_<id>_mask.bin` | Packed mask |
+| `results/frame_<id>_meta.json` | Result metadata, format and CRC |
+
+## Board diagnostics
+
+Use Ethernet for diagnostics. Obtain credentials through the team's private channel. Verify the SSH host key against the board inventory, especially after reprovisioning.
+
+```bash
 ssh petalinux@192.168.1.50
 ```
 
-Current development credentials:
-
-```text
-user:     petalinux
-password: admin
-```
-
-After burning a fresh SD image:
+On the board, inspect the active service and the current boot.
 
 ```sh
-ssh-keygen -R 192.168.1.50
+cat /proc/cmdline
+systemctl cat payload-uart --no-pager
+systemctl show payload-uart -p ActiveState -p NRestarts -p ExecStart --no-pager
+sudo journalctl -u payload-uart -b --no-pager
+df -h /data /boot
 ```
 
-## Wire protocol
+Look for `SNN_SELFTEST_PASS camera mask BF7D29E7`, an active service and zero unexpected restarts. If kernel text appears during a transfer, verify `console=null systemd.show_status=false` and check for a serial getty. Keep the deployed quiet UART settings when updating the SD card. The earlier `payload_auto/auto.env` alone omits these settings.
 
-A single inference cycle, OBC ↔ payload:
+## Source layout
 
-```text
-   payload                              OBC
-      │                                  │
-      │  PAYLOAD_READY                   │
-      │ ───────────────────────────────► │
-      │                                  │  STATUS
-      │ ◄─────────────────────────────── │
-      │  IDLE                            │
-      │ ───────────────────────────────► │
-      │                                  │  SEND <id> <size> <crc32>
-      │ ◄─────────────────────────────── │
-      │  READY                           │
-      │ ───────────────────────────────► │
-      │                                  │  <raw JPEG bytes>
-      │ ◄─────────────────────────────── │
-      │  RX_OK <id>                      │
-      │ ───────────────────────────────► │
-      │                                  │
-      │  ┄┄┄ payload runs SNN ┄┄┄        │
-      │                                  │
-      │  RESULT_READY <id>               │
-      │ ───────────────────────────────► │
-      │                                  │  GET_RESULT_INFO <id>
-      │ ◄─────────────────────────────── │
-      │  RESULT_INFO <id> READY          │
-      │              <size> <crc32>      │
-      │ ───────────────────────────────► │
-      │                                  │  GET_RESULT <id>
-      │ ◄─────────────────────────────── │
-      │  RESULT_READY <id>               │
-      │              <size> <crc32>      │
-      │ ───────────────────────────────► │
-      │                                  │  READY
-      │ ◄─────────────────────────────── │
-      │  <raw bitmap bytes>              │
-      │ ───────────────────────────────► │
-      │                                  │  RESULT_RX_OK <id>
-      │ ◄─────────────────────────────── │
-      │  IDLE                            │
-      │ ───────────────────────────────► │
+For migration and asset restoration, see `docs/MIGRATION.md` and `docs/BUILD.md` in the repository kit.
+
+PetaLinux sources at the repository root are optional until their origin is confirmed. Keep the SNN directories together because the scripts share relative paths.
+
+| Path | Responsibility |
+| --- | --- |
+| `project-spec/` | PetaLinux configuration, recipes and base system |
+| `hardware/test_board/` | Board definition, Trenz IP, constraints, exported block design and recreation Tcl |
+| `te0724_snn_bringup/full_snn_bram/` | Active full-frame engine, block RAM and simulation |
+| `te0724_snn_bringup/full_board/` | PS–PL bridge, Vivado integration and board tests |
+| `te0724_snn_bringup/full_frame_ref/` | Python reference and mask comparison |
+| `te0724_snn_bringup/snn_image/` | JPEG conversion and ARM inference client |
+| `te0724_snn_bringup/uart_snn/` | Active C daemon, protocol and host client |
+| `te0724_snn_bringup/payload_auto/` | Startup checks, packaging and cold test |
+| `te0724_snn_bringup/uart_quiet/` | Shared UART configuration and recovery |
+
+## Development builds
+
+### Base system
+
+In the team's PetaLinux 2024.2 environment, run from the project root containing `project-spec/`.
+
+```bash
+petalinux-build
+petalinux-package wic --bootfiles "BOOT.BIN image.ub boot.scr"
 ```
 
-Notes:
+The WIC command assumes the boot files already exist. The resulting base image still needs the matching SNN configuration, quiet UART settings, application and systemd override. Rebuilding the original `payload-uart` recipe alone does not reproduce the tested deployment.
 
-- Lines are ASCII and should be terminated by `\n`.
-- A trailing `\r` may be tolerated by the daemon, but the host/OBC should prefer `\n`.
-- `id` is an unsigned integer frame ID.
-- `size` is decimal byte count.
-- `crc32` is uppercase hexadecimal, for example `6DE17C6C`.
-- CRC is IEEE/zlib CRC-32.
-- After `READY`, the receiver treats the next `size` bytes as raw binary.
-- Do not send ASCII commands during raw transfer.
-- Do not open the UART from `minicom` and the obc/python sender at the same time.
+### Runtime package
 
-## Runtime files
+From the repository root, use Linux, Python 3 with NumPy and Pillow, GCC and Docker with network access. Restore the matching weights at `outputs3_conv1_bias/ann_weights.npz` and frame 58 at `linux_replay/payload/A.rgb` relative to the SNN directory. Set `CAMERA_JPEG` to the absolute path of the approved test JPEG.
 
-The daemon stores received images and generated results under `/data`:
-
-```text
-/data/
-  inbox/
-    frame_<id>.jpg
-
-  results/
-    frame_<id>_mask.bin
-    frame_<id>_meta.json
-
-  tmp/
-  logs/
+```bash
+cd te0724_snn_bringup
+bash snn_image/build.sh "${CAMERA_JPEG:?Set CAMERA_JPEG to the approved test JPEG}" &&
+bash uart_snn/build.sh &&
+python3 payload_auto/build.py
 ```
 
-Example result metadata:
+This creates `payload_auto/auto.tar.gz` and populates the two host test directories. Packaging checks reference values and leaves the board unchanged. Use the matching deployment procedure before installing on new hardware.
 
-```json
-{
-  "frame_id": 42,
-  "input": "/data/inbox/frame_42.jpg",
-  "result": "/data/results/frame_42_mask.bin",
-  "width": 64,
-  "height": 48,
-  "bytes_per_pixel": 4,
-  "size": 12288,
-  "format": "rgba8_placeholder",
-  "crc32": "A1B2C3D4",
-  "backend": "placeholder_pl_snn",
-  "status": "ok"
-}
+### RTL regression
+
+In a Vivado 2024.2 shell, start in `te0724_snn_bringup/` with the weights, validation image 58 and the A/B patch fixtures restored. Keep the generated parameters and reference data paired with their model revision.
+
+```bash
+python3 full_frame_ref/reference.py generate --out full_frame_runs/frame58 &&
+python3 full_snn_bram/run.py small &&
+python3 full_snn_bram/run.py frame
 ```
 
-## Host-side UART test
+| Recorded test input | Expected mask CRC-32 | Additional check |
+| --- | --- | --- |
+| Validation frame 58 | `642B41DF` | 1,070 cloud pixels, score[1568] = −1,241 |
+| Validation frame 0 | `EF71859C` | score[1568] = −3,373 |
+| Camera regression JPEG | `BF7D29E7` | 1,344 cloud pixels, 43.75% |
 
-Run the full-chain test from the host:
-
-```sh
-python3 send_file_full_chain.py 42 image.jpg \
-  --port /dev/ttyUSB1 \
-  --save-result result_42.bin
-```
-
-Check that nothing else owns the port:
-
-```sh
-lsof /dev/ttyUSB1
-```
-
-On the payload, watch daemon logs:
-
-```sh
-systemctl status payload-uart
-journalctl -u payload-uart -f
-```
-
-## Developing a PetaLinux app
-
-Create a new app:
-
-```sh
-petalinux-create apps --template install --name <app-name> --enable
-```
-
-Example:
-
-```sh
-petalinux-create apps --template install --name payload-uart --enable
-```
-
-Typical recipe location:
-
-```text
-project-spec/meta-user/recipes-apps/<app-name>/
-```
-
-Build only that app:
-
-```sh
-petalinux-build -c <app-name>
-petalinux-build -c rootfs
-```
-
-## SNN / PL integration
-
-Current backend:
-
-```text
-backend_dummy.c
-```
-
-This generates a deterministic placeholder bitmap so the full UART protocol can be tested before the real PL SNN exists.
-
-Future backend:
-
-```text
-backend_pl.c
-```
-
-Expected future flow:
-
-```text
-process_frame(frame_id)
-  read /data/inbox/frame_<id>.jpg
-  decode JPEG
-  preprocess to SNN input tensor
-  write input to PL
-  start SNN accelerator
-  wait for completion
-  read bitmap/mask output
-  save /data/results/frame_<id>_mask.bin
-  save /data/results/frame_<id>_meta.json
-```
-
-Possible PL access stages:
-
-- Early development: `/dev/mem` + AXI-Lite register `mmap`.
-- Better development: UIO + `mmap`.
-- Final approach: kernel driver such as `/dev/payload_snn`.
-
-## Recovery / update concept
-
-The shared UART is used for U-Boot recovery before Linux boots.
-
-Normal rule:
-
-```text
-Do not overwrite the QSPI golden BOOT.BIN during ordinary updates.
-```
-
-Files that may be repaired or updated:
-
-- `/boot/image.ub`
-- `/boot/boot.scr`
-- PL bitstream file
-- payload application binaries
-- configuration files
-
-Example U-Boot recovery flow:
-
-```sh
-setenv loadaddr 0x2000000
-mmc dev 0
-mmc rescan
-loadx ${loadaddr}
-fatwrite mmc 0:1 ${loadaddr} /boot/image.ub ${filesize}
-reset
-```
-
-Host/OBC sends with XMODEM:
-
-```sh
-lrzsz-sx -X -b /path/to/image.ub < /dev/ttyUSB1 > /dev/ttyUSB1
-```
-
-## QSPI programming notes
-
-To program QSPI, set TEB0724 to JTAG mode:
-
-```text
-J6:
-  short pins 13-14
-  short pins 15-16
-```
-
-After changing jumpers, reset with `S3`.
-
-For normal operation, return to the QSPI boot jumper configuration used by the carrier board.
-
-## Operational notes
-
-- The payload UART daemon owns `/dev/ttyPS0` after Linux boots.
-- Linux console and serial getty should not use the runtime UART.
-- Ethernet is for development/debugging only.
-- Restarting the daemon may clear in-memory state, but stored images/results remain under `/data`.
-- Received images and result files should be treated as runtime data, not build artifacts.
-- Generated PetaLinux directories should not be committed to Git.
-
+Use the frame 58 → frame 0 → frame 58 sequence to check repeatability. The first and last outputs must match. Preserve the commit, configuration image checksum, board identifier and test log for each hardware run.

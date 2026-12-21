@@ -1,0 +1,11 @@
+# Linux full-frame A-B-A bench test
+
+In the bring-up root run bash linux_replay/build.sh. The host uses the existing evaluator, frame58 reference, full_board and ps_replay directories and the same validation split. It picks a distinct 64x48 B, records its identity in payload/manifest.json, and builds a static ARMv7 hard-float executable. Docker fallback pulls Ubuntu 22.04 and installs the cross compiler in a disposable container. No board-side Python is needed.
+
+Optional U-Boot precheck with the same files: python3 linux_replay/prepare.py --uboot. The existing full_board script can print a frame58 label for both images. Use manifest.json and the actual CRC to identify the second frame.
+
+Boot with the verified PS configuration and PL bridge active. Ensure the boot script keeps that bitstream active and Linux keeps FCLK0 running. A register read from an unclocked AXI endpoint can hang the board. A software timeout can only handle responsive AXI transactions. For Linux bring-up the previous U-Boot run must end on page zero. Do not run a second accelerator client.
+
+Transfer the tarball by SSH and extract into a new writable directory. Run sudo sh run.sh check. This reads kernel metadata only. Use sudo sh run.sh uio if map0 matches the verified snn_gpio physical base. For a development kernel without a driver for that region, sudo sh run.sh devmem is the optional privileged bench fallback. The checks for platform drivers and exact resource starts are best effort. Confirm the address belongs exclusively to snn_gpio. If gpio-xilinx owns the range or /dev/mem is denied, use the inventory output to configure UIO in a subsequent PetaLinux build. Do not disable kernel access restrictions.
+
+The utility maps one page. It performs 32-bit accesses at offsets zero and eight with a conservative delay for the bridge loader. It verifies the 0x5346 signature before writing, counts, job ID rollover, score, every mask bit and frame A cycles. Each case saves a separate .actual.bin. The last score is read at row 24, column 32. Results are from the PL busy counter. UART, JPEG decoding and host wall time are outside the measurement. This is a standalone bench test. The application service and boot partitions are untouched.

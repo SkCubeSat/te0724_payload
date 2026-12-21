@@ -27,13 +27,13 @@ endmenu
 endif
 
 if !SUBSYSTEM_DISTRO_PETALINUX
-source /work/te0724_payload/project-spec/configs/configs/Kconfig.yoctomachinesettings
+source /work/SNN_payload/project-spec/configs/configs/Kconfig.yoctomachinesettings
 endif
 
 if SUBSYSTEM_DISTRO_PETALINUX
 menu "Yocto Settings"
 
-source /work/te0724_payload/project-spec/configs/configs/Kconfig.yoctomachinesettings
+source /work/SNN_payload/project-spec/configs/configs/Kconfig.yoctomachinesettings
 
 if SUBSYSTEM_SDT_FLOW
 config MC_PLNX_IMAGES_LOCATION

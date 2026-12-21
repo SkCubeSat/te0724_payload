@@ -1,0 +1,13 @@
+{
+  "SNN_payload/te0724_snn_bringup/mask_patch/runs/frame/parameters.vhd": "2741609913bac7a6cfdb175b71a714e122af9bc7db038bdf08d96bbfa641c25c",
+  "SNN_payload/te0724_snn_bringup/bias_lab/if_update.vhd": "b4ba43cef7e63545cc8cbfb300b92c86b75b4edc6ab68843eb334318a1272956",
+  "SNN_payload/te0724_snn_bringup/mask_patch/runs/frame/conv2_parameters.vhd": "a229b77371e9d7443bd8beee7b1efe47a140dd3f30c2f68ba1fb21854b4f0402",
+  "SNN_payload/te0724_snn_bringup/mask_patch/runs/frame/head_parameters.vhd": "832f7acf0eac801d158286f26f7567d352c51fc4491879afdc7fc85a462ca82d",
+  "SNN_payload/te0724_snn_bringup/full_snn_bram/snn_ram.vhd": "66e62cc1d79130f4fe0702321659ad41d7a10062a67243317a21bbdce91dbaeb",
+  "SNN_payload/te0724_snn_bringup/full_snn_bram/frame_engine.vhd": "b352bfc6b6da5c23f5aa1b1f4fa4c26521ba4eb4895d2ce768560775b680e8d6",
+  "SNN_payload/te0724_snn_bringup/full_board/full_bridge.vhd": "947fe0c1fdd71b25074168025371665c11dbb6be61161543aa3f332e386715e1",
+  "test_board/vivado/test_board.srcs/sources_1/bd/zsys/zsys.bd": "3d7ff613b3c9ecbbc93dda004628440157a4869259ca79ce0f1764023f7e9bd5",
+  "test_board/constraints/_i_bitgen_common.xdc": "6bbc87319707abe372b1abe521b612ffbf4c78ce4a2a101c58f80bbac13f555c",
+  "test_board/constraints/_i_io.xdc": "1d1b8321efd2464eca0b619f78ff9f5b011f9d8785f995536db7a9ae724895e4",
+  "test_board/constraints/vivado_target.xdc": "d3fa98171ef0a0fc670f32f311b85d0b238cab49bcf6f865731e9e60d51024d3"
+}
