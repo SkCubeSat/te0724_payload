@@ -3,8 +3,3 @@
 
 CONFIG_gpio-demo
 CONFIG_peekpoke
-CONFIG_spi-slave-pipe
-CONFIG_nano
-CONFIG_payload-netcfg
-CONFIG_uart-mask
-CONFIG_payload-uart
